@@ -2,13 +2,14 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.IO;
 
 class Enemy
 {
     public int X { get; set; }
     public int Y { get; set; }
     public DateTime UnfreezeTime { get; set; }// Час, до якого ворог заморожений (якщо зараз заморожений) або мінімальне значення, якщо не заморожений
-    public Enemy(int x, int y) { X = x; Y = y; UnfreezeTime = DateTime.MinValue; }// Конструктор, який встановлює початкові координати та час розморожування за замовчуванням (не заморожений)
+    public Enemy(int x, int y) { X = x; Y = y; UnfreezeTime = DateTime.MinValue; }
 }
 
 class Map
@@ -77,7 +78,7 @@ class Zone
 
     public bool Update(Map map, List<Enemy> enemies)
     {
-        if ((DateTime.Now - lastShrink).TotalSeconds >= IntervalSeconds)
+        if ((DateTime.Now - lastShrink).TotalSeconds >= IntervalSeconds)// Перевіряє, чи настав час опустити шипи ще на одну лінію
         {
             CurrentSpikeLine++;
             lastShrink = DateTime.Now;
@@ -205,7 +206,12 @@ class Game
         Console.WriteLine("\nPress any key to return to Main Menu...");
         Console.ReadKey(true);
     }
-
+    static void HardClear()
+    {
+        Console.Clear();
+        Console.Write("\x1b[3J");
+        Console.SetCursorPosition(0, 0);
+    }
     static void PreviewMaps()
     {
         string[] maps = { "Wild West", "Ancient Forest", "Castle of Fear" };
@@ -213,12 +219,22 @@ class Game
 
         while (true)
         {
-            Console.Clear();
+            HardClear();
+
             Console.WriteLine("=== MAP PREVIEW ===\n");
             for (int i = 0; i < maps.Length; i++)
             {
-                if (i == choice) { Console.BackgroundColor = ConsoleColor.White; Console.ForegroundColor = ConsoleColor.Black; Console.WriteLine($" > {maps[i]} < "); Console.ResetColor(); }
-                else Console.WriteLine($"   {maps[i]}   ");
+                if (i == choice)
+                {
+                    Console.BackgroundColor = ConsoleColor.White;
+                    Console.ForegroundColor = ConsoleColor.Black;
+                    Console.WriteLine($" > {maps[i]} < ");
+                    Console.ResetColor();
+                }
+                else
+                {
+                    Console.WriteLine($"   {maps[i]}   ");
+                }
             }
             Console.WriteLine("\n[Enter] to View | [Esc] to Back");
 
@@ -229,7 +245,8 @@ class Game
 
             if (key == ConsoleKey.Enter)
             {
-                Console.Clear();
+                HardClear();
+
                 char[,]? previewData = null;
 
                 if (choice == 0) { WildWestMap.ChooseMap("easy1"); previewData = WildWestMap.Mapdiffwest; }
@@ -259,7 +276,8 @@ class Game
 
                 Console.ResetColor();
                 Console.WriteLine("\nPress any key to go back...");
-                Console.ReadKey(true);
+
+                while (Console.ReadKey(true).Key == default) { }
             }
         }
     }
@@ -334,12 +352,22 @@ class Game
     {
         string diffString = (diffChoice == 0 ? "easy" : diffChoice == 1 ? "medium" : "hard") + (mapChoice + 1);
 
-        char[,]? selectedMapData = null;
-        if (mapChoice == 0) { WildWestMap.ChooseMap(diffString); selectedMapData = WildWestMap.Mapdiffwest; }
-        if (mapChoice == 1) { AncientForestMap.ChooseMap(diffString); selectedMapData = AncientForestMap.Mapdiffancient; }
-        if (mapChoice == 2) { CastleofFearMap.ChooseMap(diffString); selectedMapData = CastleofFearMap.Mapdiffcastle; }
+        // Попытаемся загрузить карту из текстового файла. Формат пути: Maps/<mapname>_<diffString>.txt
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string mapsDir = Path.Combine(baseDir, "Maps");
+        string mapFileName = mapChoice == 0 ? $"wildwest_{diffString}.txt" : mapChoice == 1 ? $"ancientforest_{diffString}.txt" : $"castleoffear_{diffString}.txt";
+        string mapFilePath = Path.Combine(mapsDir, mapFileName);
 
-        if (selectedMapData == null) return false;
+        char[,] selectedMapData;
+        if (File.Exists(mapFilePath))
+        {
+            selectedMapData = MapLoader.LoadFromFile(mapFilePath);
+        }
+        else
+        {
+            // fallback: использовать встроенные карты из кода
+            selectedMapData = mapChoice == 0 ? WildWestMap.Mapdiffwest : mapChoice == 1 ? AncientForestMap.Mapdiffancient : CastleofFearMap.Mapdiffcastle;
+        }
 
         int h = selectedMapData.GetLength(0);
         int w = selectedMapData.GetLength(1);
@@ -517,7 +545,7 @@ class Game
             {
                 if (freezeMode)
                 {
-                    var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);
+                    var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);// Знаходить ворога, який був вбитий або заморожений
                     if (enemy != null)
                     {
                         enemy.UnfreezeTime = DateTime.Now.AddSeconds(5);
