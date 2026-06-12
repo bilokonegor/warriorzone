@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/Элементы решения/" />
+  <Project Path="ClassLibrary1/GameEngine.csproj" Id="51919cfd-de48-4ff2-9263-da80c28f5eb3" />
+  <Project Path="Gui/Gui.csproj" />
+</Solution>
