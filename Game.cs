@@ -4,30 +4,64 @@ using System.Linq;
 using System.Threading;
 using System.IO;
 
-class Enemy
+abstract class GameObject
 {
-    public int X { get; set; }
-    public int Y { get; set; }
-    public DateTime UnfreezeTime { get; set; }// Час, до якого ворог заморожений (якщо зараз заморожений) або мінімальне значення, якщо не заморожений
-    public Enemy(int x, int y) { X = x; Y = y; UnfreezeTime = DateTime.MinValue; }
+    public abstract char Symbol { get; }
+    public abstract void Draw();
+}
+
+class Wall : GameObject { public override char Symbol => '#'; public override void Draw() { Console.ForegroundColor = ConsoleColor.Gray; Console.Write("# "); } }
+class BreakableWall : GameObject { public override char Symbol => '='; public override void Draw() { Console.ForegroundColor = ConsoleColor.Yellow; Console.Write("= "); } }
+class EnemyObj : GameObject { public override char Symbol => 'X'; public override void Draw() { Console.ForegroundColor = ConsoleColor.Red; Console.Write("X "); } }
+class FrozenEnemy : GameObject { public override char Symbol => 'Z'; public override void Draw() { Console.ForegroundColor = ConsoleColor.Cyan; Console.Write("X "); } }
+class PlayerObj : GameObject { public override char Symbol => '@'; public override void Draw() { Console.ForegroundColor = ConsoleColor.Blue; Console.Write("@ "); } }
+class FreezeAmmo : GameObject { public override char Symbol => '^'; public override void Draw() { Console.ForegroundColor = ConsoleColor.Cyan; Console.Write("^ "); } }
+class BoomAmmo : GameObject { public override char Symbol => '>'; public override void Draw() { Console.ForegroundColor = ConsoleColor.Magenta; Console.Write("> "); } }
+class SpikeObj : GameObject { public override char Symbol => '&'; public override void Draw() { Console.ForegroundColor = ConsoleColor.DarkRed; Console.Write("& "); } }
+class BulletObj : GameObject { public override char Symbol => '*'; public override void Draw() { Console.ForegroundColor = ConsoleColor.White; Console.Write("* "); } }
+class EmptySpace : GameObject { public override char Symbol => '.'; public override void Draw() { Console.ForegroundColor = ConsoleColor.DarkGray; Console.Write(". "); } }
+
+static class GameObjectFactory
+{
+    public static GameObject Create(char c)
+    {
+        switch (c)
+        {
+            case '#': return new Wall();
+            case '=': return new BreakableWall();
+            case 'X': return new EnemyObj();
+            case 'Z': return new FrozenEnemy();
+            case '@': return new PlayerObj();
+            case '^': return new FreezeAmmo();
+            case '>': return new BoomAmmo();
+            case '&': return new SpikeObj();
+            case '*': return new BulletObj();
+            default: return new EmptySpace();
+        }
+    }
 }
 
 class Map
 {
-    private char[,] field;
+    private GameObject[,] field;
     public int Height { get; }
     public int Width { get; }
 
-    public Map(int h, int w)
-    {
-        Height = h; Width = w;
-        field = new char[h, w];
-    }
-
     public char this[int y, int x]
     {
-        get => field[y, x];
-        set => field[y, x] = value;
+        get => field[y, x].Symbol;
+        set => field[y, x] = GameObjectFactory.Create(value);
+    }
+
+    public Map(string filePath)
+    {
+        string[] lines = File.ReadAllLines(filePath);
+        Height = lines.Length;
+        Width = lines[0].Length;
+        field = new GameObject[Height, Width];
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                field[y, x] = GameObjectFactory.Create(lines[y][x]);
     }
 
     public void Draw(int currentSpikeLine)
@@ -37,32 +71,18 @@ class Map
         {
             for (int x = 0; x < Width; x++)
             {
-                if (y <= currentSpikeLine && field[y, x] != '#')
+                if (y <= currentSpikeLine && !(field[y, x] is Wall))
                 {
                     Console.ForegroundColor = ConsoleColor.DarkRed;
                     Console.Write("& ");
                     continue;
                 }
-
-                char displayChar = field[y, x];
-                if (field[y, x] == 'Z') displayChar = 'X';// Відображає заморожених ворогів як 'X', але з іншим кольором
-
-                if (field[y, x] == 'X') Console.ForegroundColor = ConsoleColor.Red;
-                else if (field[y, x] == 'Z') Console.ForegroundColor = ConsoleColor.Cyan;
-                else if (field[y, x] == '@') Console.ForegroundColor = ConsoleColor.Blue;
-                else if (field[y, x] == '#') Console.ForegroundColor = ConsoleColor.Gray;
-                else if (field[y, x] == '=') Console.ForegroundColor = ConsoleColor.Yellow;
-                else if (field[y, x] == '^') Console.ForegroundColor = ConsoleColor.Cyan;
-                else if (field[y, x] == '>') Console.ForegroundColor = ConsoleColor.Magenta;
-                else Console.ForegroundColor = ConsoleColor.DarkGray;
-
-                Console.Write(displayChar + " ");
+                field[y, x].Draw();
             }
             Console.WriteLine();
         }
     }
 }
-
 class Zone
 {
     private DateTime lastShrink;
@@ -78,7 +98,7 @@ class Zone
 
     public bool Update(Map map, List<Enemy> enemies)
     {
-        if ((DateTime.Now - lastShrink).TotalSeconds >= IntervalSeconds)// Перевіряє, чи настав час опустити шипи ще на одну лінію
+        if ((DateTime.Now - lastShrink).TotalSeconds >= IntervalSeconds)
         {
             CurrentSpikeLine++;
             lastShrink = DateTime.Now;
@@ -87,12 +107,8 @@ class Zone
             {
                 for (int x = 1; x < map.Width - 1; x++)
                 {
-                    if (map[CurrentSpikeLine, x] == 'X' || map[CurrentSpikeLine, x] == 'Z')
-                    {
-                        return true;
-                    }
-                    if (map[CurrentSpikeLine, x] != '#')
-                        map[CurrentSpikeLine, x] = '&';
+                    if (map[CurrentSpikeLine, x] == 'X' || map[CurrentSpikeLine, x] == 'Z') return true;
+                    if (map[CurrentSpikeLine, x] != '#') map[CurrentSpikeLine, x] = '&';
                 }
             }
         }
@@ -100,75 +116,222 @@ class Zone
     }
 }
 
-class Game
+class Enemy
 {
-    static bool isGameOver = false;
+    public int X { get; set; }
+    public int Y { get; set; }
+    public DateTime UnfreezeTime { get; set; }
 
-    static void Main(string[] args)
+    public Enemy(int x, int y)
     {
-        Console.CursorVisible = false;
+        X = x;
+        Y = y;
+        UnfreezeTime = DateTime.MinValue;
+    }
+}
 
-        while (true)
-        {
-            ShowMainMenu();
-        }
+class Player
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int DX { get; set; } = 0;
+    public int DY { get; set; } = -1;
+    public DateTime FreezeEndTime { get; set; } = DateTime.MinValue;
+    public DateTime BoomEndTime { get; set; } = DateTime.MinValue;
+
+    public Player(int x, int y)
+    {
+        X = x;
+        Y = y;
     }
 
-    static void ShowMainMenu()
+    public bool Move(Map map, int dx, int dy, int freezeDur, int boomDur, out string message, out string deathReason)
     {
-        string[] menuOptions = { "Play", "How to Play", "Difficulty Info", "Maps Preview", "Exit" };
-        int choice = 0;
+        message = "";
+        deathReason = "";
+        int nextX = X + dx;
+        int nextY = Y + dy;
+        DX = dx; DY = dy;
 
-        while (true)
+        char nextTile = map[nextY, nextX];
+
+        if (nextTile == '&') { deathReason = "YOU RAN INTO THE SPIKES!"; return true; }
+        if (nextTile == 'X') { deathReason = "YOU RAN INTO AN ENEMY!"; return true; }
+
+        bool hasFreeze = FreezeEndTime > DateTime.Now;
+        bool hasBoom = BoomEndTime > DateTime.Now;
+
+        if (nextTile == '#' || nextTile == '=') return false;
+        if (nextTile == '^' && hasBoom) return false;
+        if (nextTile == '>' && hasFreeze) return false;
+
+        if (nextTile == '^')
         {
-            Console.Clear();
+            FreezeEndTime = DateTime.Now.AddSeconds(freezeDur);
+            map[nextY, nextX] = '.';
+            message = $"Freeze Ammo Acquired ({freezeDur}s)!";
+        }
+        else if (nextTile == '>')
+        {
+            BoomEndTime = DateTime.Now.AddSeconds(boomDur);
+            map[nextY, nextX] = '.';
+            message = $"Boomshoot Ammo Acquired ({boomDur}s)!";
+        }
+
+        X = nextX;
+        Y = nextY;
+        return false;
+    }
+
+    public void Shoot(Map map, List<Enemy> enemiesList, int currentSpikeLine, out string message)
+    {
+        message = "";
+        int bx = X + DX;
+        int by = Y + DY;
+        bool freezeMode = FreezeEndTime > DateTime.Now;
+        bool boomMode = BoomEndTime > DateTime.Now;
+
+        while (by >= 0 && by < map.Height && bx >= 0 && bx < map.Width)
+        {
+            if (map[by, bx] == '#' || map[by, bx] == '&') break;
+
+            if (map[by, bx] == 'X')
+            {
+                var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);
+                if (freezeMode)
+                {
+                    if (enemy != null) { enemy.UnfreezeTime = DateTime.Now.AddSeconds(5); map[by, bx] = 'Z'; }
+                    message = "Enemy frozen!";
+                }
+                else
+                {
+                    map[by, bx] = '.';
+                    if (enemy != null) enemiesList.Remove(enemy);
+                    message = "Enemy destroyed!";
+                }
+                break;
+            }
+            else if (map[by, bx] == 'Z')
+            {
+                map[by, bx] = '.';
+                var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);
+                if (enemy != null) enemiesList.Remove(enemy);
+                message = "Shattered frozen enemy!";
+                break;
+            }
+
+            if (map[by, bx] == '=')
+            {
+                if (boomMode) { map[by, bx] = '.'; message = "Wall destroyed!"; }
+                break;
+            }
+
+            char bullet = map[by, bx];
+            map[by, bx] = '*';
+            Thread.Sleep(50);
+            map.Draw(currentSpikeLine);
+            map[by, bx] = bullet;
+            bx += DX;
+            by += DY;
+        }
+    }
+}
+
+class MainMenu
+{
+    private Dictionary<string, Func<bool>> menuActions;
+
+    public MainMenu()
+    {
+        menuActions = new Dictionary<string, Func<bool>>
+        {
+            { "Play", Game.StartGameMenu },
+            { "How to Play", Game.ShowHowToPlay },
+            { "Difficulty Info", Game.ShowDifficultyInfo },
+            { "Maps Preview", Game.PreviewMaps },
+            { "Exit", ExitGame }
+        };
+    }
+
+    private bool ExitGame()
+    {
+        Game.HardClear();
+        Console.ForegroundColor = ConsoleColor.Magenta;
+        Console.WriteLine("See you soon warrior...");
+        Console.ResetColor();
+        Thread.Sleep(2500);
+        return false;
+    }
+
+    public bool Show()
+    {
+        int choice = 0;
+        var keys = menuActions.Keys.ToList();
+        bool isSelecting = true;
+
+        while (isSelecting)
+        {
+            Game.HardClear();
             Console.ForegroundColor = ConsoleColor.Cyan;
             Console.WriteLine("===============================");
             Console.WriteLine("          MAIN MENU            ");
             Console.WriteLine("===============================\n");
             Console.ResetColor();
 
-            for (int i = 0; i < menuOptions.Length; i++)
+            for (int i = 0; i < keys.Count; i++)
             {
                 if (i == choice)
                 {
                     Console.BackgroundColor = ConsoleColor.White;
                     Console.ForegroundColor = ConsoleColor.Black;
-                    Console.WriteLine($" > {menuOptions[i]} < ");
+                    Console.WriteLine($" > {keys[i]} < ");
                     Console.ResetColor();
                 }
                 else
                 {
-                    Console.WriteLine($"   {menuOptions[i]}   ");
+                    Console.WriteLine($"   {keys[i]}   ");
                 }
             }
 
             var key = Console.ReadKey(true).Key;
-            if (key == ConsoleKey.UpArrow || key == ConsoleKey.W) choice = (choice > 0) ? choice - 1 : menuOptions.Length - 1;
-            if (key == ConsoleKey.DownArrow || key == ConsoleKey.S) choice = (choice < menuOptions.Length - 1) ? choice + 1 : 0;
-            if (key == ConsoleKey.Enter) break;
+            if (key == ConsoleKey.UpArrow || key == ConsoleKey.W) choice = (choice > 0) ? choice - 1 : keys.Count - 1;
+            if (key == ConsoleKey.DownArrow || key == ConsoleKey.S) choice = (choice < keys.Count - 1) ? choice + 1 : 0;
+            if (key == ConsoleKey.Enter) isSelecting = false;
         }
+        return menuActions[keys[choice]].Invoke();
+    }
+}
 
-        switch (choice)
+class Game
+{
+    private static readonly Dictionary<ConsoleKey, (int dx, int dy)> movementKeys = new Dictionary<ConsoleKey, (int dx, int dy)>
+    {
+        { ConsoleKey.W, (0, -1) }, { ConsoleKey.UpArrow, (0, -1) },
+        { ConsoleKey.S, (0, 1) },  { ConsoleKey.DownArrow, (0, 1) },
+        { ConsoleKey.A, (-1, 0) }, { ConsoleKey.LeftArrow, (-1, 0) },
+        { ConsoleKey.D, (1, 0) },  { ConsoleKey.RightArrow, (1, 0) }
+    };
+
+    static void Main(string[] args)
+    {
+        Console.CursorVisible = false;
+        MainMenu menu = new MainMenu();
+        bool isRunning = true;
+
+        while (isRunning)
         {
-            case 0: StartGameMenu(); break;
-            case 1: ShowHowToPlay(); break;
-            case 2: ShowDifficultyInfo(); break;
-            case 3: PreviewMaps(); break;
-            case 4:
-                Console.Clear();
-                Console.ForegroundColor = ConsoleColor.Magenta;
-                Console.WriteLine("See you soon warrior...");
-                Console.ResetColor();
-                Thread.Sleep(2500);
-                Environment.Exit(0);
-                break;
+            isRunning = menu.Show();
         }
     }
 
-    static void ShowHowToPlay()
+    public static void HardClear()
     {
-        Console.Clear();
+        Console.Write("\x1b[2J\x1b[3J\x1b[H");
+    }
+
+    public static bool ShowHowToPlay()
+    {
+        HardClear();
         Console.ForegroundColor = ConsoleColor.Yellow;
         Console.WriteLine("=== HOW TO PLAY ===");
         Console.ResetColor();
@@ -180,11 +343,12 @@ class Game
         Console.WriteLine("6. Abilities last for a limited time. You CANNOT pick up an ability if another is active!");
         Console.WriteLine("\nPress any key to return to Main Menu...");
         Console.ReadKey(true);
+        return true;
     }
 
-    static void ShowDifficultyInfo()
+    public static bool ShowDifficultyInfo()
     {
-        Console.Clear();
+        HardClear();
         Console.ForegroundColor = ConsoleColor.Magenta;
         Console.WriteLine("=== DIFFICULTY INFO ===");
         Console.ResetColor();
@@ -205,91 +369,76 @@ class Game
 
         Console.WriteLine("\nPress any key to return to Main Menu...");
         Console.ReadKey(true);
+        return true;
     }
-    static void HardClear()
-    {
-        Console.Clear();
-        Console.Write("\x1b[3J");
-        Console.SetCursorPosition(0, 0);
-    }
-    static void PreviewMaps()
+
+    public static bool PreviewMaps()
     {
         string[] maps = { "Wild West", "Ancient Forest", "Castle of Fear" };
         int choice = 0;
+        bool isPreviewing = true;
 
-        while (true)
+        while (isPreviewing)
         {
             HardClear();
-
             Console.WriteLine("=== MAP PREVIEW ===\n");
             for (int i = 0; i < maps.Length; i++)
             {
-                if (i == choice)
-                {
-                    Console.BackgroundColor = ConsoleColor.White;
-                    Console.ForegroundColor = ConsoleColor.Black;
-                    Console.WriteLine($" > {maps[i]} < ");
-                    Console.ResetColor();
-                }
-                else
-                {
-                    Console.WriteLine($"   {maps[i]}   ");
-                }
+                if (i == choice) { Console.BackgroundColor = ConsoleColor.White; Console.ForegroundColor = ConsoleColor.Black; Console.WriteLine($" > {maps[i]} < "); Console.ResetColor(); }
+                else Console.WriteLine($"   {maps[i]}   ");
             }
             Console.WriteLine("\n[Enter] to View | [Esc] to Back");
 
             var key = Console.ReadKey(true).Key;
             if (key == ConsoleKey.UpArrow || key == ConsoleKey.W) choice = (choice > 0) ? choice - 1 : maps.Length - 1;
             if (key == ConsoleKey.DownArrow || key == ConsoleKey.S) choice = (choice < maps.Length - 1) ? choice + 1 : 0;
-            if (key == ConsoleKey.Escape) return;
+            if (key == ConsoleKey.Escape) return true;
 
             if (key == ConsoleKey.Enter)
             {
                 HardClear();
 
-                char[,]? previewData = null;
+                string fileName = "";
+                if (choice == 0) fileName = "wildwest_easy.txt";
+                if (choice == 1) fileName = "ancientforest_easy.txt";
+                if (choice == 2) fileName = "castleoffear_easy.txt";
 
-                if (choice == 0) { WildWestMap.ChooseMap("easy1"); previewData = WildWestMap.Mapdiffwest; }
-                if (choice == 1) { AncientForestMap.ChooseMap("easy2"); previewData = AncientForestMap.Mapdiffancient; }
-                if (choice == 2) { CastleofFearMap.ChooseMap("easy3"); previewData = CastleofFearMap.Mapdiffcastle; }
-
-                if (previewData != null)
+                if (File.Exists(fileName))
                 {
-                    for (int y = 0; y < previewData.GetLength(0); y++)
+                    Map previewMap = new Map(fileName);
+                    for (int y = 0; y < previewMap.Height; y++)
                     {
-                        for (int x = 0; x < previewData.GetLength(1); x++)
+                        for (int x = 0; x < previewMap.Width; x++)
                         {
-                            char c = previewData[y, x];
-                            if (c == 'X' || c == '@') c = '.';
-
-                            if (c == '#') Console.ForegroundColor = ConsoleColor.Gray;
-                            else if (c == '=') Console.ForegroundColor = ConsoleColor.Yellow;
-                            else if (c == '^') Console.ForegroundColor = ConsoleColor.Cyan;
-                            else if (c == '>') Console.ForegroundColor = ConsoleColor.Magenta;
-                            else Console.ForegroundColor = ConsoleColor.DarkGray;
-
-                            Console.Write(c + " ");
+                            if (previewMap[y, x] == 'X' || previewMap[y, x] == '@')
+                                previewMap[y, x] = '.';
                         }
-                        Console.WriteLine();
                     }
+                    previewMap.Draw(-1);
+                }
+                else
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine($"File '{fileName}' not found!");
                 }
 
                 Console.ResetColor();
                 Console.WriteLine("\nPress any key to go back...");
-
-                while (Console.ReadKey(true).Key == default) { }
+                Console.ReadKey(true);
             }
         }
+        return true;
     }
 
-    static void StartGameMenu()
+    public static bool StartGameMenu()
     {
         string[] mapNames = { "Wild West", "Ancient Forest", "Castle of Fear" };
         int mapChoice = 0;
+        bool isMapSelecting = true;
 
-        while (true)
+        while (isMapSelecting)
         {
-            Console.Clear();
+            HardClear();
             Console.WriteLine("=== SELECT MAP ===\n");
             for (int i = 0; i < mapNames.Length; i++)
             {
@@ -299,16 +448,17 @@ class Game
             var key = Console.ReadKey(true).Key;
             if (key == ConsoleKey.UpArrow || key == ConsoleKey.W) mapChoice = (mapChoice > 0) ? mapChoice - 1 : mapNames.Length - 1;
             if (key == ConsoleKey.DownArrow || key == ConsoleKey.S) mapChoice = (mapChoice < mapNames.Length - 1) ? mapChoice + 1 : 0;
-            if (key == ConsoleKey.Enter) break;
-            if (key == ConsoleKey.Escape) return;
+            if (key == ConsoleKey.Enter) isMapSelecting = false;
+            if (key == ConsoleKey.Escape) return true;
         }
 
         string[] diffNames = { "Easy", "Medium", "Hard" };
-        int diffChoice = 1;
+        int diffChoice = 0;
+        bool isDiffSelecting = true;
 
-        while (true)
+        while (isDiffSelecting)
         {
-            Console.Clear();
+            HardClear();
             Console.WriteLine("=== SELECT DIFFICULTY ===\n");
             for (int i = 0; i < diffNames.Length; i++)
             {
@@ -318,19 +468,20 @@ class Game
             var key = Console.ReadKey(true).Key;
             if (key == ConsoleKey.UpArrow || key == ConsoleKey.W) diffChoice = (diffChoice > 0) ? diffChoice - 1 : diffNames.Length - 1;
             if (key == ConsoleKey.DownArrow || key == ConsoleKey.S) diffChoice = (diffChoice < diffNames.Length - 1) ? diffChoice + 1 : 0;
-            if (key == ConsoleKey.Enter) break;
-            if (key == ConsoleKey.Escape) return;
+            if (key == ConsoleKey.Enter) isDiffSelecting = false;
+            if (key == ConsoleKey.Escape) return true;
         }
 
         string playerName = "";
-        while (string.IsNullOrWhiteSpace(playerName))
+        bool isNaming = true;
+        while (isNaming)
         {
-            Console.Clear();
+            HardClear();
             Console.ForegroundColor = ConsoleColor.Cyan;
             Console.Write("Enter your name to start: ");
             Console.ResetColor();
 
-            playerName = Console.ReadLine() ?? "";
+            playerName = Console.ReadLine() ?? "warrior";
 
             if (string.IsNullOrWhiteSpace(playerName))
             {
@@ -339,114 +490,100 @@ class Game
                 Console.ResetColor();
                 while (Console.ReadKey(true).Key != ConsoleKey.Enter) { }
             }
+            else
+            {
+                isNaming = false;
+            }
         }
 
-        bool keepPlayingSameLevel = true;// Флаг для визначення, чи хоче гравець перезапустити рівень після поразки або перемоги
+        bool keepPlayingSameLevel = true;
         while (keepPlayingSameLevel)
         {
             keepPlayingSameLevel = RunGameLoop(mapChoice, diffChoice, playerName, mapNames[mapChoice]);
         }
+        return true;
+    }
+    static Map LoadMapFile(int mapChoice, int diffChoice)
+    {
+        string difficulty = diffChoice == 0 ? "easy" : (diffChoice == 1 ? "medium" : "hard");
+        string fileName = "";
+        if (mapChoice == 0) fileName = $"wildwest_{difficulty}.txt";
+        if (mapChoice == 1) fileName = $"ancientforest_{difficulty}.txt";
+        if (mapChoice == 2) fileName = $"castleoffear_{difficulty}.txt";
+
+        if (!File.Exists(fileName))
+        {
+            HardClear();
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"Error: File '{fileName}' not found!");
+            Console.ResetColor();
+            Console.WriteLine("\nPress any key to return to menu...");
+            Console.ReadKey(true);
+            return null;
+        }
+        return new Map(fileName);
+    }
+
+    static void DrawUI(string playerName, string mapTitle, Player player, int enemyCount, string message)
+    {
+        bool freezeMode = player.FreezeEndTime > DateTime.Now;
+        bool boomMode = player.BoomEndTime > DateTime.Now;
+
+        string fStat = freezeMode ? $"{(player.FreezeEndTime - DateTime.Now).TotalSeconds:F1}s" : "---";
+        string bStat = boomMode ? $"{(player.BoomEndTime - DateTime.Now).TotalSeconds:F1}s" : "---";
+
+        Console.SetCursorPosition(0, 0);
+        Console.WriteLine($"Player: {playerName} | Map: {mapTitle}".PadRight(70));
+        Console.WriteLine("WASD/Arrows - Move | E - Shoot | Pick Freeze or Boom on map | ESC - Give Up".PadRight(80));
+        Console.WriteLine($"Active Abilities: [Freeze: {fStat}] | [Boom: {bStat}]".PadRight(70));
+        Console.WriteLine($"Enemies Remaining: {enemyCount}".PadRight(70));
+        Console.WriteLine($"{message}".PadRight(70));
     }
 
     static bool RunGameLoop(int mapChoice, int diffChoice, string playerName, string mapTitle)
     {
-        string diffString = (diffChoice == 0 ? "easy" : diffChoice == 1 ? "medium" : "hard") + (mapChoice + 1);
+        Map map = LoadMapFile(mapChoice, diffChoice);
+        if (map == null) return false;
 
-        // Попытаемся загрузить карту из текстового файла. Формат пути: Maps/<mapname>_<diffString>.txt
-        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        string mapsDir = Path.Combine(baseDir, "Maps");
-        string mapFileName = mapChoice == 0 ? $"wildwest_{diffString}.txt" : mapChoice == 1 ? $"ancientforest_{diffString}.txt" : $"castleoffear_{diffString}.txt";
-        string mapFilePath = Path.Combine(mapsDir, mapFileName);
-
-        char[,] selectedMapData;
-        if (File.Exists(mapFilePath))
-        {
-            selectedMapData = MapLoader.LoadFromFile(mapFilePath);
-        }
-        else
-        {
-            // fallback: использовать встроенные карты из кода
-            selectedMapData = mapChoice == 0 ? WildWestMap.Mapdiffwest : mapChoice == 1 ? AncientForestMap.Mapdiffancient : CastleofFearMap.Mapdiffcastle;
-        }
-
-        int h = selectedMapData.GetLength(0);
-        int w = selectedMapData.GetLength(1);
-        Map map = new Map(h, w);
-
-        int zoneSpeed = diffChoice == 0 ? 8 : (diffChoice == 1 ? 5 : 3);// Встановлює швидкість опускання шипів в залежності від вибраної складності
-        int boomDurationTarget = diffChoice == 0 ? 15 : (diffChoice == 1 ? 13 : 10);// Встановлює тривалість ефектів заморозки та бумшоту в залежності від вибраної складності
+        int zoneSpeed = diffChoice == 0 ? 8 : (diffChoice == 1 ? 5 : 3);
+        int boomDurationTarget = diffChoice == 0 ? 15 : (diffChoice == 1 ? 13 : 10);
         int freezeDurationTarget = diffChoice == 0 ? 10 : (diffChoice == 1 ? 7 : 5);
 
         Zone zone = new Zone(zoneSpeed);
         List<Enemy> enemiesList = new List<Enemy>();
 
-        for (int y = 0; y < h; y++)
+        for (int y = 0; y < map.Height; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (int x = 0; x < map.Width; x++)
             {
-                map[y, x] = selectedMapData[y, x];
-                if (selectedMapData[y, x] == 'X') enemiesList.Add(new Enemy(x, y));
+                if (map[y, x] == 'X') enemiesList.Add(new Enemy(x, y));
             }
         }
 
-        int pX = 1, pY = h - 2;// Початкові координати гравця (завжди внизу зліва, перед стіною)
-        int dX = 0, dY = -1; // ВГОРУ за замовчуванням
+        Player player = new Player(1, map.Height - 2);
         string message = "";
-        isGameOver = false;
-
-        DateTime freezeEndTime = DateTime.MinValue;// Часи, до яких активні відповідні ефекти (якщо зараз не активні, то мінімальне значення)
-        DateTime boomEndTime = DateTime.MinValue;
         DateTime lastEnemyMove = DateTime.Now;
 
-        Console.Clear();
+        HardClear();
 
-        while (!isGameOver)
+        while (true)
         {
-            int enemyCount = enemiesList.Count;
-
-            if (zone.Update(map, enemiesList))
-            {
-                return GameOver("SPIKES CRUSHED AN ENEMY! YOU FAILED YOUR MISSION!");
-            }
-
-            if (pY <= zone.CurrentSpikeLine)
-            {
-                return GameOver("YOU WERE CRUSHED BY THE SPIKES!");
-            }
+            if (zone.Update(map, enemiesList)) return GameOver("SPIKES CRUSHED AN ENEMY! YOU FAILED YOUR MISSION!");
+            if (player.Y <= zone.CurrentSpikeLine) return GameOver("YOU WERE CRUSHED BY THE SPIKES!");
+            if (enemiesList.Count <= 0) return Victory(playerName);
+            if (enemiesList.Any(e => e.X == player.X && e.Y == player.Y && e.UnfreezeTime <= DateTime.Now)) return GameOver("AN ENEMY CAUGHT YOU!");
 
             if ((DateTime.Now - lastEnemyMove).TotalMilliseconds > 1250)
             {
-                MoveEnemies(map, pX, pY, enemiesList);
+                MoveEnemies(map, player.X, player.Y, enemiesList);
                 lastEnemyMove = DateTime.Now;
             }
 
-            bool freezeMode = freezeEndTime > DateTime.Now;
-            bool boomMode = boomEndTime > DateTime.Now;
-
-            string fStat = freezeMode ? $"{(freezeEndTime - DateTime.Now).TotalSeconds:F1}s" : "---";
-            string bStat = boomMode ? $"{(boomEndTime - DateTime.Now).TotalSeconds:F1}s" : "---";
-
-            Console.SetCursorPosition(0, 0);
-            Console.WriteLine($"Player: {playerName} | Map: {mapTitle}".PadRight(70));
-            Console.WriteLine("WASD/Arrows - Move | E - Shoot | Pick Freeze or Boom on map | ESC - Give Up".PadRight(80));
-            Console.WriteLine($"Active Abilities: [Freeze: {fStat}] | [Boom: {bStat}]".PadRight(70));
-            Console.WriteLine($"Enemies Remaining: {enemyCount}".PadRight(70));
-            Console.WriteLine($"{message}".PadRight(70));
-
-            char temp = map[pY, pX];
-            map[pY, pX] = '@';
+            DrawUI(playerName, mapTitle, player, enemiesList.Count, message);
+            char temp = map[player.Y, player.X];
+            map[player.Y, player.X] = '@';
             map.Draw(zone.CurrentSpikeLine);
-            map[pY, pX] = temp;
-
-            if (enemyCount <= 0)
-            {
-                return Victory(playerName);
-            }
-
-            if (enemiesList.Any(e => e.X == pX && e.Y == pY && e.UnfreezeTime <= DateTime.Now))
-            {
-                return GameOver("AN ENEMY CAUGHT YOU!");
-            }
+            map[player.Y, player.X] = temp;
 
             if (Console.KeyAvailable)
             {
@@ -455,164 +592,44 @@ class Game
                 string moveMessage = "";
                 string deathReason = "";
 
-                switch (key)
+                if (movementKeys.ContainsKey(key))
                 {
-                    case ConsoleKey.W: case ConsoleKey.UpArrow: if (Move(map, ref pX, ref pY, 0, -1, ref dX, ref dY, ref freezeEndTime, ref boomEndTime, freezeDurationTarget, boomDurationTarget, out moveMessage, out deathReason)) isGameOver = true; break;
-                    case ConsoleKey.S: case ConsoleKey.DownArrow: if (Move(map, ref pX, ref pY, 0, 1, ref dX, ref dY, ref freezeEndTime, ref boomEndTime, freezeDurationTarget, boomDurationTarget, out moveMessage, out deathReason)) isGameOver = true; break;
-                    case ConsoleKey.A: case ConsoleKey.LeftArrow: if (Move(map, ref pX, ref pY, -1, 0, ref dX, ref dY, ref freezeEndTime, ref boomEndTime, freezeDurationTarget, boomDurationTarget, out moveMessage, out deathReason)) isGameOver = true; break;
-                    case ConsoleKey.D: case ConsoleKey.RightArrow: if (Move(map, ref pX, ref pY, 1, 0, ref dX, ref dY, ref freezeEndTime, ref boomEndTime, freezeDurationTarget, boomDurationTarget, out moveMessage, out deathReason)) isGameOver = true; break;
-
-                    case ConsoleKey.E:
-                        Shoot(map, pX, pY, dX, dY, enemiesList, freezeMode, boomMode, zone.CurrentSpikeLine, out message);
-                        break;
-
-                    case ConsoleKey.Escape: return false; // Вихід у головне меню з матчу за допомогою ESC
-                }
-
-                if (moveMessage != "") message = moveMessage;// Якщо було повідомлення від руху (збирання предмета або інше), то показуємо його замість стандартного повідомлення
-
-                if (isGameOver)
-                {
-                    return GameOver(deathReason);
-                }
-            }
-            Thread.Sleep(50);
-        }
-        return false;
-    }
-
-    static bool Move(Map map, ref int x, ref int y, int dx, int dy, ref int curDx, ref int curDy, ref DateTime freezeTime, ref DateTime boomTime, int freezeDur, int boomDur, out string message, out string deathReason)
-    {
-        message = "";
-        deathReason = "";
-        int nextX = x + dx;
-        int nextY = y + dy;
-        curDx = dx; curDy = dy;
-
-        char nextTile = map[nextY, nextX];
-
-        if (nextTile == '&')
-        {
-            deathReason = "YOU RAN INTO THE SPIKES!";
-            return true;
-        }
-        if (nextTile == 'X')
-        {
-            deathReason = "YOU RAN INTO AN ENEMY!";
-            return true;
-        }
-
-        bool hasFreeze = freezeTime > DateTime.Now;// Перевіряє, чи активний ефект заморозки
-        bool hasBoom = boomTime > DateTime.Now;// Перевіряє, чи активний ефект бумшоту
-
-        if (nextTile == '#' || nextTile == '=') return false;
-
-        if (nextTile == '^' && hasBoom) return false;
-        if (nextTile == '>' && hasFreeze) return false;// Не дозволяє підібрати бумшот, якщо вже активний ефект заморозки, і навпаки
-
-        if (nextTile == '^')
-        {
-            freezeTime = DateTime.Now.AddSeconds(freezeDur);
-            map[nextY, nextX] = '.';
-            message = $"Freeze Ammo Acquired ({freezeDur}s)!";
-        }
-        else if (nextTile == '>')
-        {
-            boomTime = DateTime.Now.AddSeconds(boomDur);
-            map[nextY, nextX] = '.';
-            message = $"Boomshoot Ammo Acquired ({boomDur}s)!";
-        }
-
-        x = nextX;
-        y = nextY;
-        return false;
-    }
-
-    static void Shoot(Map map, int x, int y, int dx, int dy, List<Enemy> enemiesList, bool freezeMode, bool boomMode, int currentSpikeLine, out string message)
-    {
-        message = "";
-        int bx = x + dx;// Початкові координати кулі (один крок в напрямку стрільби від гравця)
-        int by = y + dy;
-
-        while (by >= 0 && by < map.Height && bx >= 0 && bx < map.Width)
-        {
-            if (map[by, bx] == '#' || map[by, bx] == '&')
-            {
-                break;
-            }
-
-            if (map[by, bx] == 'X')
-            {
-                if (freezeMode)
-                {
-                    var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);// Знаходить ворога, який був вбитий або заморожений
-                    if (enemy != null)
+                    var dir = movementKeys[key];
+                    if (player.Move(map, dir.dx, dir.dy, freezeDurationTarget, boomDurationTarget, out moveMessage, out deathReason))
                     {
-                        enemy.UnfreezeTime = DateTime.Now.AddSeconds(5);
-                        map[by, bx] = 'Z';
+                        return GameOver(deathReason);
                     }
-                    message = "Enemy frozen!";
                 }
-                else
+                else if (key == ConsoleKey.E)
                 {
-                    map[by, bx] = '.';
-                    var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);
-                    if (enemy != null) enemiesList.Remove(enemy);
-                    message = "Enemy destroyed!";
+                    player.Shoot(map, enemiesList, zone.CurrentSpikeLine, out message);
                 }
-                break;
-            }
-            else if (map[by, bx] == 'Z')
-            {
-                map[by, bx] = '.';
-                var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);
-                if (enemy != null) enemiesList.Remove(enemy);
-                message = "Shattered frozen enemy!";
-                break;
-            }
-
-            if (map[by, bx] == '=')
-            {
-                if (boomMode)
+                else if (key == ConsoleKey.Escape)
                 {
-                    map[by, bx] = '.';
-                    message = "Wall destroyed!";
+                    return false;
                 }
-                break;
+
+                if (moveMessage != "") message = moveMessage;
             }
-
-            char bullet = map[by, bx];
-            map[by, bx] = '*';
-
-            map.Draw(currentSpikeLine);
-            Thread.Sleep(30);
-
-            map[by, bx] = bullet;
-            bx += dx;// Рухає кулю в напрямку стрільби
-            by += dy;
         }
     }
 
     static void MoveEnemies(Map map, int pX, int pY, List<Enemy> enemies)
     {
-        int[,] dist = GetDistanceMap(map, pX, pY);// Отримує карту відстаней від кожної клітинки до гравця
+        int[,] dist = GetDistanceMap(map, pX, pY, enemies);
         int[] dx = { 0, 0, 1, -1 };
         int[] dy = { 1, -1, 0, 0 };
 
         foreach (var e in enemies)
         {
-            if (e.UnfreezeTime > DateTime.Now)
-            {
-                continue;
-            }
-
-            if (map[e.Y, e.X] == 'Z') map[e.Y, e.X] = 'X';// Якщо ворог був заморожений, але час заморозки вже минув, повертаємо його до нормального стану
+            if (e.UnfreezeTime > DateTime.Now) continue;
+            if (map[e.Y, e.X] == 'Z') map[e.Y, e.X] = 'X';
 
             int bestX = e.X;
             int bestY = e.Y;
             int minDist = int.MaxValue;
 
-            for (int i = 0; i < 4; i++)// Перевіряє всі 4 напрямки навколо ворога
+            for (int i = 0; i < 4; i++)
             {
                 int nx = e.X + dx[i];
                 int ny = e.Y + dy[i];
@@ -638,7 +655,7 @@ class Game
         }
     }
 
-    static int[,] GetDistanceMap(Map map, int targetX, int targetY)
+    static int[,] GetDistanceMap(Map map, int targetX, int targetY, List<Enemy> enemies)
     {
         int[,] distances = new int[map.Height, map.Width];
         for (int y = 0; y < map.Height; y++)
@@ -652,9 +669,19 @@ class Game
         int[] dx = { 0, 0, 1, -1 };
         int[] dy = { 1, -1, 0, 0 };
 
+        int enemiesToFind = enemies.Count;
+        int enemiesFound = 0;
+
         while (queue.Count > 0)
         {
             var current = queue.Dequeue();
+
+            if (enemies.Any(e => e.X == current.x && e.Y == current.y))
+            {
+                enemiesFound++;
+                if (enemiesFound >= enemiesToFind) break;
+            }
+
             for (int i = 0; i < 4; i++)
             {
                 int nx = current.x + dx[i];
@@ -662,7 +689,7 @@ class Game
 
                 if (ny >= 0 && ny < map.Height && nx >= 0 && nx < map.Width)
                 {
-                    if (distances[ny, nx] == -1 && (map[ny, nx] == '.' || map[ny, nx] == '@' || map[ny, nx] == 'Z'))
+                    if (distances[ny, nx] == -1 && (map[ny, nx] == '.' || map[ny, nx] == '@' || map[ny, nx] == 'Z' || map[ny, nx] == 'X'))
                     {
                         distances[ny, nx] = distances[current.y, current.x] + 1;
                         queue.Enqueue((nx, ny));
@@ -672,7 +699,6 @@ class Game
         }
         return distances;
     }
-
     static void PrintCenteredInBox(string text)
     {
         int boxWidth = 55;
@@ -681,57 +707,42 @@ class Game
             int spaces = (boxWidth - text.Length) / 2;
             Console.WriteLine(new string(' ', spaces) + text);
         }
-        else
+        else Console.WriteLine(text);
+    }
+
+    static bool ShowEndScreen(string title, string message, string promptAction, ConsoleColor color)
+    {
+        HardClear();
+        Console.ForegroundColor = color;
+        Console.WriteLine("=======================================================");
+        PrintCenteredInBox(title);
+        PrintCenteredInBox(message);
+        Console.WriteLine("=======================================================");
+        Console.ResetColor();
+        Console.WriteLine();
+        PrintCenteredInBox($"{promptAction}  |  [Esc] to Main Menu");
+
+        bool isWaiting = true;
+        while (isWaiting)
         {
-            Console.WriteLine(text);
+            if (Console.KeyAvailable)
+            {
+                var key = Console.ReadKey(true).Key;
+                if (key == ConsoleKey.Enter) return true;
+                if (key == ConsoleKey.Escape) return false;
+            }
+            Thread.Sleep(50);
         }
+        return false;
     }
 
     static bool GameOver(string reason)
     {
-        Console.Clear();
-        Console.ForegroundColor = ConsoleColor.Red;
-        Console.WriteLine("=======================================================");
-        PrintCenteredInBox("GAME OVER");
-        PrintCenteredInBox(reason);
-        Console.WriteLine("=======================================================");
-        Console.ResetColor();
-        Console.WriteLine();
-        PrintCenteredInBox("[Enter] to Restart Level  |  [Esc] to Main Menu");
-
-        while (true)
-        {
-            if (Console.KeyAvailable)
-            {
-                var key = Console.ReadKey(true).Key;
-                if (key == ConsoleKey.Enter) return true;   // Буде перезапуск
-                if (key == ConsoleKey.Escape) return false; // Повернення в меню
-            }
-            Thread.Sleep(50);
-        }
+        return ShowEndScreen("GAME OVER", reason, "[Enter] to Restart Level", ConsoleColor.Red);
     }
 
     static bool Victory(string name)
     {
-        Console.Clear();
-        Console.ForegroundColor = ConsoleColor.Yellow;
-        Console.WriteLine("=======================================================");
-        PrintCenteredInBox("VICTORY! ALL ENEMIES DEFEATED!");
-        PrintCenteredInBox($"Excellent job, {name}!");
-        Console.WriteLine("=======================================================");
-        Console.ResetColor();
-        Console.WriteLine();
-        PrintCenteredInBox("[Enter] to Play Again  |  [Esc] to Main Menu");
-
-        while (true)
-        {
-            if (Console.KeyAvailable)
-            {
-                var key = Console.ReadKey(true).Key;
-                if (key == ConsoleKey.Enter) return true;   // Буде перезапуск
-                if (key == ConsoleKey.Escape) return false; // Повернення в меню
-            }
-            Thread.Sleep(50);
-        }
+        return ShowEndScreen("VICTORY! ALL ENEMIES DEFEATED!", $"Excellent job, {name}!", "[Enter] to Play Again", ConsoleColor.Yellow);
     }
 }
