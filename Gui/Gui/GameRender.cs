@@ -1,5 +1,3 @@
-﻿using System.Collections.Generic;
-using System.Drawing;
 using GameEngine;
 
 namespace Gui
@@ -31,13 +29,15 @@ namespace Gui
 
             foreach (Point p in GetMapCells(map))
             {
-                char symbol = map[p.Y, p.X];
+                GameObject tile = map.GetTile(p.X, p.Y);
+                char symbol = tile.Symbol;
+
                 int drawX = p.X * CellSize;
                 int drawY = p.Y * CellSize;
 
                 g.DrawImage(TileSet['.'], drawX, drawY, CellSize, CellSize);
 
-                if (isPreview && (symbol == '@' || symbol == 'X' || symbol == 'Z'))
+                if (isPreview && (tile is Player || tile is Enemy))
                     continue;
 
                 if (TileSet.ContainsKey(symbol) && symbol != '.')
