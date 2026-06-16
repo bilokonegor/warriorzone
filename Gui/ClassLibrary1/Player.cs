@@ -1,10 +1,10 @@
-﻿using System;
-using System.Collections.Generic;
-
 namespace GameEngine
 {
-    public class Player
+    public class Player : GameObject
     {
+        public override char Symbol => '@';
+        public override void Draw() { }
+
         public int X { get; set; }
         public int Y { get; set; }
         public int DX { get; set; } = 0;
@@ -25,29 +25,35 @@ namespace GameEngine
             int nextX = X + dx;
             int nextY = Y + dy;
             DX = dx; DY = dy;
+            GameObject nextTile = map.GetTile(nextX, nextY);
 
-            char nextTile = map[nextY, nextX];
-
-            if (nextTile == '&') { deathReason = "YOU RAN INTO THE SPIKES!"; return true; }
-            if (nextTile == 'X') { deathReason = "YOU RAN INTO AN ENEMY!"; return true; }
+            if (nextTile is SpikeObj) { deathReason = "YOU RAN INTO THE SPIKES!"; return true; }
+            if (nextTile is Enemy enemy)
+            {
+                if (enemy.UnfreezeTime <= DateTime.Now)
+                {
+                    deathReason = "YOU RAN INTO AN ENEMY!";
+                    return true;
+                }
+            }
 
             bool hasFreeze = FreezeEndTime > DateTime.Now;
             bool hasBoom = BoomEndTime > DateTime.Now;
 
-            if (nextTile == '#' || nextTile == '=') return false;
-            if (nextTile == '^' && hasBoom) return false;
-            if (nextTile == '>' && hasFreeze) return false;
+            if (nextTile is Wall || nextTile is BreakableWall) return false;
+            if (nextTile is FreezeAmmo && hasBoom) return false;
+            if (nextTile is BoomAmmo && hasFreeze) return false;
 
-            if (nextTile == '^')
+            if (nextTile is FreezeAmmo)
             {
                 FreezeEndTime = DateTime.Now.AddSeconds(freezeDur);
-                map[nextY, nextX] = '.';
+                map.SetTile(nextX, nextY, new EmptySpace());
                 message = $"Freeze Ammo Acquired ({freezeDur}s)!";
             }
-            else if (nextTile == '>')
+            else if (nextTile is BoomAmmo)
             {
                 BoomEndTime = DateTime.Now.AddSeconds(boomDur);
-                map[nextY, nextX] = '.';
+                map.SetTile(nextX, nextY, new EmptySpace());
                 message = $"Boomshoot Ammo Acquired ({boomDur}s)!";
             }
 
@@ -66,36 +72,39 @@ namespace GameEngine
 
             while (by >= 0 && by < map.Height && bx >= 0 && bx < map.Width)
             {
-                if (map[by, bx] == '#' || map[by, bx] == '&') break;
+                GameObject tile = map.GetTile(bx, by);
 
-                if (map[by, bx] == 'X')
+                if (tile is Wall || tile is SpikeObj) break;
+
+                if (tile is Enemy enemy)
                 {
-                    var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);
-                    if (freezeMode)
+                    if (enemy.UnfreezeTime > DateTime.Now)
                     {
-                        if (enemy != null) { enemy.UnfreezeTime = DateTime.Now.AddSeconds(5); map[by, bx] = 'Z'; }
+                        map.SetTile(bx, by, new EmptySpace());
+                        enemiesList.Remove(enemy);
+                        message = "Shattered frozen enemy!";
+                    }
+                    else if (freezeMode)
+                    {
+                        enemy.UnfreezeTime = DateTime.Now.AddSeconds(5);
                         message = "Enemy frozen!";
                     }
                     else
                     {
-                        map[by, bx] = '.';
-                        if (enemy != null) enemiesList.Remove(enemy);
+                        map.SetTile(bx, by, new EmptySpace());
+                        enemiesList.Remove(enemy);
                         message = "Enemy destroyed!";
                     }
                     break;
                 }
-                else if (map[by, bx] == 'Z')
-                {
-                    map[by, bx] = '.';
-                    var enemy = enemiesList.Find(e => e.X == bx && e.Y == by);
-                    if (enemy != null) enemiesList.Remove(enemy);
-                    message = "Shattered frozen enemy!";
-                    break;
-                }
 
-                if (map[by, bx] == '=')
+                if (tile is BreakableWall)
                 {
-                    if (boomMode) { map[by, bx] = '.'; message = "Wall destroyed!"; }
+                    if (boomMode)
+                    {
+                        map.SetTile(bx, by, new EmptySpace());
+                        message = "Wall destroyed!";
+                    }
                     break;
                 }
                 bx += DX;
