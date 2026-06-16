@@ -1,6 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-
 namespace GameEngine
 {
     public class Zone
@@ -27,8 +24,14 @@ namespace GameEngine
                 {
                     for (int x = 1; x < map.Width - 1; x++)
                     {
-                        if (map[CurrentSpikeLine, x] == 'X' || map[CurrentSpikeLine, x] == 'Z') return true;
-                        if (map[CurrentSpikeLine, x] != '#') map[CurrentSpikeLine, x] = '&';
+                        GameObject tile = map.GetTile(x, CurrentSpikeLine);
+
+                        if (tile is Enemy) return true;
+
+                        if (!(tile is Wall))
+                        {
+                            map.SetTile(x, CurrentSpikeLine, new SpikeObj());
+                        }
                     }
                 }
             }
