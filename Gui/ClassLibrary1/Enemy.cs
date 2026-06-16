@@ -1,11 +1,8 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-
 namespace GameEngine
 {
-    public class Enemy
+    public class Enemy : GameObject
     {
+        public override char Symbol => UnfreezeTime > DateTime.Now ? 'Z' : 'X';
         public int X { get; set; }
         public int Y { get; set; }
         public DateTime UnfreezeTime { get; set; }
@@ -16,53 +13,49 @@ namespace GameEngine
             Y = y;
             UnfreezeTime = DateTime.MinValue;
         }
-        public static void MoveEnemies(Map map, int pX, int pY, List<Enemy> enemies)
+
+        public void MoveEnemy(Map map, Player target, List<Enemy> allEnemies)
         {
-            int[,] dist = GetDistanceMap(map, pX, pY, enemies);
+            if (UnfreezeTime > DateTime.Now) return;
+
+            int[,] dist = GetDistanceMap(map, target.X, target.Y, allEnemies);
             int[] dx = { 0, 0, 1, -1 };
             int[] dy = { 1, -1, 0, 0 };
 
-            foreach (var e in enemies)
+            int bestX = X;
+            int bestY = Y;
+            int minDist = int.MaxValue;
+
+            for (int i = 0; i < 4; i++)
             {
-                if (e.UnfreezeTime > DateTime.Now) continue;
-                if (map[e.Y, e.X] == 'Z') map[e.Y, e.X] = 'X';
+                int nx = X + dx[i];
+                int ny = Y + dy[i];
 
-                int bestX = e.X;
-                int bestY = e.Y;
-                int minDist = int.MaxValue;
-
-                for (int i = 0; i < 4; i++)
+                if (ny >= 0 && ny < map.Height && nx >= 0 && nx < map.Width)
                 {
-                    int nx = e.X + dx[i];
-                    int ny = e.Y + dy[i];
-
-                    if (ny >= 0 && ny < map.Height && nx >= 0 && nx < map.Width)
+                    if (dist[ny, nx] < minDist && !allEnemies.Any(e => e.X == nx && e.Y == ny))
                     {
-                        if (dist[ny, nx] != -1 && dist[ny, nx] < minDist && map[ny, nx] == '.' && !enemies.Any(other => other.X == nx && other.Y == ny))
-                        {
-                            minDist = dist[ny, nx];
-                            bestX = nx;
-                            bestY = ny;
-                        }
+                        minDist = dist[ny, nx];
+                        bestX = nx;
+                        bestY = ny;
                     }
                 }
-
-                if (bestX != e.X || bestY != e.Y)
-                {
-                    map[e.Y, e.X] = '.';
-                    e.X = bestX;
-                    e.Y = bestY;
-                    map[e.Y, e.X] = 'X';
-                }
+            }
+            if (bestX != X || bestY != Y)
+            {
+                map.SetTile(X, Y, new EmptySpace());
+                X = bestX;
+                Y = bestY;
+                map.SetTile(X, Y, this);
             }
         }
 
-        private static int[,] GetDistanceMap(Map map, int targetX, int targetY, List<Enemy> enemies)
+        private int[,] GetDistanceMap(Map map, int targetX, int targetY, List<Enemy> enemies)
         {
             int[,] distances = new int[map.Height, map.Width];
             for (int y = 0; y < map.Height; y++)
                 for (int x = 0; x < map.Width; x++)
-                    distances[y, x] = -1;
+                    distances[y, x] = int.MaxValue;
 
             Queue<(int x, int y)> queue = new Queue<(int x, int y)>();
             distances[targetY, targetX] = 0;
@@ -91,7 +84,8 @@ namespace GameEngine
 
                     if (ny >= 0 && ny < map.Height && nx >= 0 && nx < map.Width)
                     {
-                        if (distances[ny, nx] == -1 && (map[ny, nx] == '.' || map[ny, nx] == '@' || map[ny, nx] == 'Z' || map[ny, nx] == 'X'))
+                        GameObject tile = map.GetTile(nx, ny);
+                        if (distances[ny, nx] == int.MaxValue && (tile is EmptySpace || tile is Enemy))
                         {
                             distances[ny, nx] = distances[current.y, current.x] + 1;
                             queue.Enqueue((nx, ny));
