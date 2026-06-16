@@ -1,10 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
-using System.Windows.Forms;
 using GameEngine;
 
 namespace Gui
@@ -109,21 +102,45 @@ namespace Gui
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (panelInfo.Visible) { panelInfo.Visible = false; panelMain.Visible = true; }
+            if (panelInfo.Visible)
+            {
+                panelInfo.Visible = false;
+                panelMain.Visible = true;
+            }
 
             if (keyData == Keys.Escape)
             {
                 if (panelName.Visible)
                 {
-                    panelName.Visible = false; panelDiff.Visible = true; labelEmpty.Visible = false; textBoxName.Clear();
+                    panelName.Visible = false;
+                    panelDiff.Visible = true;
+                    labelEmpty.Visible = false;
+                    textBoxName.Clear();
                 }
-                else if (panelDiff.Visible) { panelDiff.Visible = false; panelMap.Visible = true; }
-                else if (pictureBoxPreview.Visible) { pictureBoxPreview.Visible = false; panelMap.Visible = true; gameMap = null; }
-                else if (panelMap.Visible) { panelMap.Visible = false; panelMain.Visible = true; isPreview = false; }
+                else if (panelDiff.Visible)
+                {
+                    panelDiff.Visible = false;
+                    panelMap.Visible = true;
+                }
+                else if (pictureBoxPreview.Visible)
+                {
+                    pictureBoxPreview.Visible = false;
+                    panelMap.Visible = true;
+                    gameMap = null;
+                }
+                else if (panelMap.Visible)
+                {
+                    panelMap.Visible = false;
+                    panelMain.Visible = true;
+                    isPreview = false;
+                }
                 else if (panelWin.Visible || panelLose.Visible)
                 {
-                    panelWin.Visible = false; panelLose.Visible = false; panelMain.Visible = true;
-                    audio.StopAll(); audio.Play("main");
+                    panelWin.Visible = false;
+                    panelLose.Visible = false;
+                    panelMain.Visible = true;
+                    audio.StopAll();
+                    audio.Play("main");
                 }
                 else if (pictureBoxGame.Visible)
                 {
@@ -135,7 +152,8 @@ namespace Gui
             if (keyData == Keys.Enter && (panelWin.Visible || panelLose.Visible))
             {
                 ClearGameState();
-                panelWin.Visible = false; panelLose.Visible = false;
+                panelWin.Visible = false;
+                panelLose.Visible = false;
                 StartActualGame();
                 return true;
             }
@@ -144,12 +162,14 @@ namespace Gui
             {
                 if (string.IsNullOrWhiteSpace(textBoxName.Text))
                 {
-                    labelEmpty.Visible = true; audio.Play("error");
+                    labelEmpty.Visible = true;
+                    audio.Play("error");
                 }
                 else
                 {
                     playerName = textBoxName.Text.Trim();
-                    panelName.Visible = false; audio.Stop("error");
+                    panelName.Visible = false;
+                    audio.Stop("error");
                     StartActualGame();
                 }
                 return true;
@@ -181,26 +201,58 @@ namespace Gui
 
         private void StartActualGame()
         {
-            panelMain.Visible = false; panelMap.Visible = false; panelDiff.Visible = false; panelInfo.Visible = false;
+            panelMain.Visible = false;
+            panelMap.Visible = false;
+            panelDiff.Visible = false;
+            panelInfo.Visible = false;
 
-            if (selectedDifficulty == "Easy") { zoneSpeed = 8; boomDurationTarget = 15; freezeDurationTarget = 10; }
-            else if (selectedDifficulty == "Medium") { zoneSpeed = 5; boomDurationTarget = 13; freezeDurationTarget = 7; }
-            else { zoneSpeed = 3; boomDurationTarget = 10; freezeDurationTarget = 5; }
-
-            string mapPath = Path.Combine(Application.StartupPath, "Maps", $"{selectedMap}_{selectedDifficulty}.txt");
-
-            if (File.Exists(mapPath))
+            if (selectedDifficulty == "Easy")
             {
-                gameMap = new Map(mapPath);
+                zoneSpeed = 8;
+                boomDurationTarget = 15;
+                freezeDurationTarget = 10;
+            }
+            else if (selectedDifficulty == "Medium")
+            {
+                zoneSpeed = 5;
+                boomDurationTarget = 13;
+                freezeDurationTarget = 7;
+            }
+            else
+            {
+                zoneSpeed = 3;
+                boomDurationTarget = 10;
+                freezeDurationTarget = 5;
+            }
+
+            string fileName = $"{selectedMap}_{selectedDifficulty}.txt";
+            string fullPath = Path.Combine(Application.StartupPath, "Maps", fileName);
+
+            if (File.Exists(fullPath))
+            {
+                gameMap = new Map(fileName);
                 enemies.Clear();
+                player = null;
                 gameMessage = "";
 
                 for (int y = 0; y < gameMap.Height; y++)
                 {
                     for (int x = 0; x < gameMap.Width; x++)
                     {
-                        if (gameMap[y, x] == 'X' || gameMap[y, x] == 'Z') enemies.Add(new Enemy(x, y));
-                        else if (gameMap[y, x] == '@') player = new Player(x, y);
+                        GameObject tile = gameMap.GetTile(x, y);
+                        if (tile is Enemy enemy)
+                        {
+                            enemy.X = x;
+                            enemy.Y = y;
+                            enemies.Add(enemy);
+                        }
+                        else if (tile is Player p)
+                        {
+                            p.X = x;
+                            p.Y = y;
+                            player = p;
+                            gameMap.SetTile(x, y, new EmptySpace());
+                        }
                     }
                 }
                 if (player == null) player = new Player(1, gameMap.Height - 2);
@@ -222,7 +274,7 @@ namespace Gui
             }
             else
             {
-                MessageBox.Show($"File '{mapPath}' not found!", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show($"File '{fileName}' not found!", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 panelMain.Visible = true;
             }
         }
@@ -231,19 +283,35 @@ namespace Gui
         {
             if (gameMap == null) return;
 
-            if (gameZone.Update(gameMap, enemies)) { OnGameOver?.Invoke("SPIKES CRUSHED AN ENEMY! YOU FAILED YOUR MISSION!"); return; }
-            if (player.Y <= gameZone.CurrentSpikeLine) { OnGameOver?.Invoke("YOU WERE CRUSHED BY THE SPIKES!"); return; }
+            if (gameZone.Update(gameMap, enemies))
+            {
+                OnGameOver?.Invoke("SPIKES CRUSHED AN ENEMY! YOU FAILED YOUR MISSION!");
+                return;
+            }
+            if (player.Y <= gameZone.CurrentSpikeLine)
+            {
+                OnGameOver?.Invoke("YOU WERE CRUSHED BY THE SPIKES!");
+                return;
+            }
 
             if (enemies.Any(en => en.X == player.X && en.Y == player.Y && en.UnfreezeTime <= DateTime.Now))
             {
-                OnGameOver?.Invoke("AN ENEMY CAUGHT YOU!"); return;
+                OnGameOver?.Invoke("AN ENEMY CAUGHT YOU!");
+                return;
             }
 
-            if (enemies.Count <= 0) { OnGameWin?.Invoke(); return; }
+            if (enemies.Count <= 0)
+            {
+                OnGameWin?.Invoke();
+                return;
+            }
 
             if ((DateTime.Now - lastEnemyMove).TotalMilliseconds > 1250)
             {
-                Enemy.MoveEnemies(gameMap, player.X, player.Y, enemies);
+                foreach (var en in enemies.ToList())
+                {
+                    en.MoveEnemy(gameMap, player, enemies);
+                }
                 lastEnemyMove = DateTime.Now;
             }
 
@@ -263,8 +331,8 @@ namespace Gui
 
             while (tempY >= 0 && tempY < gameMap.Height && tempX >= 0 && tempX < gameMap.Width)
             {
-                char tile = gameMap[tempY, tempX];
-                if ("#&XZ=".Contains(tile))
+                GameObject tile = gameMap.GetTile(tempX, tempY);
+                if (tile is Wall || tile is SpikeObj || tile is Enemy || tile is BreakableWall)
                 {
                     targetX = tempX; targetY = tempY; break;
                 }
@@ -377,7 +445,7 @@ namespace Gui
             int cs = renderer.CellSize;
             for (int y = 0; y <= gameZone.CurrentSpikeLine; y++)
                 for (int x = 0; x < gameMap.Width; x++)
-                    if (gameMap[y, x] != '#') g.DrawImage(Properties.Resources.spikes, x * cs, y * cs, cs, cs);
+                    if (!(gameMap.GetTile(x, y) is Wall)) g.DrawImage(Properties.Resources.spikes, x * cs, y * cs, cs, cs);
         }
 
         private void DrawBullet(Graphics g)
@@ -462,22 +530,23 @@ namespace Gui
         private async void buttonExit_Click(object sender, EventArgs e)
         {
 
-                panelMain.Visible = false;
-                panelExit.Visible = true;
-                audio.StopAll();
-                audio.Play("exit");
-                await Task.Delay(3000);
-                Application.Exit();
+            panelMain.Visible = false;
+            panelExit.Visible = true;
+            audio.StopAll();
+            audio.Play("exit");
+            await Task.Delay(3000);
+            Application.Exit();
         }
 
         private void SelectMap(string mapName)
         {
             if (isPreview)
             {
-                string mapPath = Path.Combine(Application.StartupPath, "Maps", $"{mapName}_Easy.txt");
-                if (File.Exists(mapPath))
+                string fileName = $"{mapName}_Easy.txt";
+                string fullPath = Path.Combine(Application.StartupPath, "Maps", fileName);
+                if (File.Exists(fullPath))
                 {
-                    gameMap = new Map(mapPath);
+                    gameMap = new Map(fileName);
                     pictureBoxPreview.Visible = true;
                     pictureBoxPreview.Invalidate();
                 }
